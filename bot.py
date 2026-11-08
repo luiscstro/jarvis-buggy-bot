@@ -23,7 +23,7 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "SUA_CHAVE_GROQ_AQUI")
 GROQ_MODEL   = os.getenv("GROQ_MODEL",   "openai/gpt-oss-20b")
 
 # Cargos com permissão de staff — nomes EXATOS do Discord
-STAFF_ROLES  = ["Developer", "Moderação"]
+STAFF_ROLES  = ["Developer", "Moderação", "Supervisão"]
 # =============================================
 
 # ---------- Permissões Discord ----------
