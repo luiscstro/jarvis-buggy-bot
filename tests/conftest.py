@@ -258,12 +258,13 @@ def interacao(user, guild, sleep=False):
     return i
 
 
-async def comprar(cog, user, carrinho=None, guild=None, sleep=False):
+async def comprar(cog, user, carrinho=None, guild=None, sleep=False, escolhas=None):
     """Simula o jogador finalizando uma compra. Devolve (interação, canal criado ou None)."""
     guild = guild or guild_falso(sleep)
     view = loja.LojaView(cog, user)
     view.carrinho = dict(carrinho or {"escolhidos": 1})
     view.montar()
+    view.escolhas = escolhas or {"indicacao": "convidou", "nitro": ["manobra"], "vips": ["manobra"]}
     inter = interacao(user, guild, sleep)
     antes = len(guild.canais)
     await cog.criar_compra(inter, view)

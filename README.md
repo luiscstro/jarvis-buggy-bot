@@ -112,9 +112,15 @@ Para entrar no **modo admin**, use o prefixo `admin:` após a menção:
 5. A staff usa os botões do canal: **Marcar como pago**, **Marcar como entregue** e **Fechar compra** (fechar sem pagar marca como cancelada e apaga o canal).
 6. Tudo aparece no painel de compras (site externo, abaixo).
 
-### Opção fixa "Indicação" (grátis)
+### Recompensas escolhidas na compra (indicação, Nitro e plano)
 
-Toda loja tem, em todas as páginas, a opção **🤝 Indicação / Nitro** de **R$ 0,00**, para quem indicou alguém ao servidor (ou veio por indicação). Ela fica no código (`catalogo.py`), não no Firebase: por isso o painel não a edita nem apaga, e nem um item do banco com o mesmo nome a substitui. A compra só com ela abre o canal privado **sem PIX**, pedindo para a pessoa informar quem indicou; a staff confere e aprova, e o registro público sai como "🤝 Indicação #NN aprovada" (sem gacha). Se vier junto com itens pagos, o PIX cobra só os itens pagos. Ela **nunca** aparece entre os VIPs à escolha dos benefícios mensais.
+Toda loja tem, em todas as páginas, duas opções fixas de **R$ 0,00** (ficam no código, `catalogo.py`, e o painel não as edita): **Indicação** e **Nitro (boost)**. Antes de abrir o canal, o bot pede o que a pessoa quer receber (`recompensas.py`):
+
+- **Indicação:** fui convidado (1x Escolhido), convidei alguém (1x Escolhido) ou meu indicado chegou ao nível 3 (1x Sorte Grande). A pessoa informa no canal quem é a outra.
+- **Nitro:** uma recompensa por boost, no máximo 2 e diferentes: Manobra de Emergência, Aviso de Amigo, Escolhido, Renascimento, Rumores ou Token de Segunda Chance. A mesma recompensa não sai duas vezes no mês (compra fechada sem aprovação libera).
+- **Plano** (item `filiado-da-crossguild`, ajustável por `LOJA_ITEM_PLANO`): o VIP à escolha é pedido na compra (2 para quem já é nível 2). Ao **marcar como pago**, a compra conta como o resgate do mês; ao **marcar como entregue**, o bot dá o cargo. O nível 2 a partir do 3º mês é dado pela staff.
+
+Nitro e indicação são conferidos e aprovados pela staff. Para dar o cargo, o bot precisa de **Gerenciar Cargos** e estar **acima** dos cargos de plano na lista do servidor.
 
 ### Registro público das compras e gachas
 

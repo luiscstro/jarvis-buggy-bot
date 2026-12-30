@@ -26,10 +26,12 @@ from discord import ui
 from discord.ext import commands
 
 import pix
-from beneficios import (BeneficiosMixin, GACHA_A_CADA_CENTAVOS, REGISTRO_CANAL_ID, NIVEIS, gachas)
-from catalogo import (CHAVE_INDICACAO, ITEM_INDICACAO, CatalogoSync, assinatura_precos, brl, catalogo_padrao,
+from beneficios import (BeneficiosMixin, GACHA_A_CADA_CENTAVOS, REGISTRO_CANAL_ID, NIVEIS, gachas, ciclo_de)
+from catalogo import (CHAVE_INDICACAO, CHAVE_NITRO, ITENS_FIXOS, CatalogoSync, assinatura_precos, brl, catalogo_padrao,
                       com_item_fixo, preco_txt)
 from loja_dados import Armazenamento, agora_iso
+from recompensas import (CHAVE_PLANO, EscolhasView, RecompensasMixin, linhas_das_escolhas, nitro_ja_pedidas,
+                         nivel_do_plano, precisa_escolher, validar)
 
 # =============================================
 #  CONFIGURAÇÕES
@@ -164,15 +166,15 @@ class AdicionarSelect(ui.Select):
     """Menu com TODOS os itens da loja, qualquer que seja a página aberta (sem limite de itens)."""
 
     def __init__(self):
-        opcoes = [discord.SelectOption(label=ITEM_INDICACAO["nome"], value=CHAVE_INDICACAO, description="Grátis — opção fixa, para indicações")]
+        opcoes = [discord.SelectOption(label=i["nome"], value=k, description="Grátis — opção fixa") for k, i in ITENS_FIXOS.items()]
         opcoes += [
             discord.SelectOption(
                 label=item["nome"][:100], value=item["key"], description=f"{brl(item['preco'])} — Página {n}"
             )
             for n, pagina in enumerate(PAGINAS, start=1)
             for item in pagina["itens"]
-            if item["key"] != CHAVE_INDICACAO
-        ][:24]
+            if item["key"] not in ITENS_FIXOS
+        ][:25 - len(ITENS_FIXOS)]
         super().__init__(
             placeholder="Escolha os itens que quiser comprar",
             min_values=1,
@@ -187,6 +189,12 @@ class AdicionarSelect(ui.Select):
         if not chaves:
             await view.atualizar(interaction, aviso=AVISO_SAIU_DA_LOJA)
             return
+        if CHAVE_NITRO in chaves:                                # Nitro não tem quantidade: as recompensas são escolhidas depois
+            view.carrinho[CHAVE_NITRO] = 1
+            chaves = [k for k in chaves if k != CHAVE_NITRO]
+            if not chaves:
+                await view.atualizar(interaction)
+                return
         if len(chaves) <= MAX_ITENS_POR_VEZ:
             await interaction.response.send_modal(QuantidadesModal(view, chaves))
             return
@@ -258,7 +266,7 @@ class QuantidadesModal(ui.Modal):
             if key not in ITENS:                       # saiu da loja enquanto a janela estava aberta
                 continue
             if qtd:
-                self.loja_view.carrinho[key] = qtd
+                self.loja_view.carrinho[key] = 1 if key == CHAVE_NITRO else qtd
             else:
                 self.loja_view.carrinho.pop(key, None)
         await self.loja_view.atualizar(interaction)
@@ -291,6 +299,7 @@ class LojaView(ui.View):
         self.pagina = 0
         self.carrinho: dict[str, int] = {}
         self.finalizando = False
+        self.escolhas: Optional[dict] = None     # recompensas escolhidas na tela de finalização
         self.assinatura = ASSINATURA        # os preços que a pessoa viu pela última vez
         self.montar()
 
@@ -309,6 +318,7 @@ class LojaView(ui.View):
 
     async def atualizar(self, interaction: discord.Interaction, aviso: Optional[str] = None):
         """Redesenha a loja na mensagem atual; `aviso` aparece acima dos embeds (None limpa)."""
+        self.escolhas = None
         removidos, mudou = self._sincronizar()
         if aviso is None and (removidos or mudou):
             aviso = "ℹ️ O catálogo da loja foi atualizado: confira os itens e os preços." + (
@@ -334,7 +344,8 @@ class LojaView(ui.View):
             catalogo.set_footer(text=f"Página {indice + 1}/{len(PAGINAS)}")
         else:
             catalogo = discord.Embed(description="🛒 A loja está sem itens no momento. Volte mais tarde!", color=discord.Color.blue())
-        catalogo.add_field(name=f"🤝 {ITEM_INDICACAO['nome']} — Grátis (em todas as páginas)", value=ITEM_INDICACAO["descricao"], inline=False)
+        for item in ITENS_FIXOS.values():
+            catalogo.add_field(name=f"🤝 {item['nome']} — Grátis (em todas as páginas)", value=item["descricao"], inline=False)
 
         carrinho = discord.Embed(title="🛒 Seu carrinho", color=discord.Color.green())
         if self.carrinho:
@@ -371,7 +382,7 @@ class CompraView(ui.View):
 # =============================================
 #  COG
 # =============================================
-class LojaCog(BeneficiosMixin, commands.Cog):
+class LojaCog(BeneficiosMixin, RecompensasMixin, commands.Cog):
     def __init__(self, bot: commands.Bot, staff_roles: list[str], armazenamento: Armazenamento):
         self.bot = bot
         self.staff_roles = staff_roles
@@ -592,7 +603,7 @@ class LojaCog(BeneficiosMixin, commands.Cog):
         necessarias = [
             ("manage_channels", "Gerenciar Canais"), ("send_messages", "Enviar Mensagens"), ("embed_links", "Inserir Links"),
             ("attach_files", "Anexar Arquivos"), ("read_message_history", "Ver Histórico de Mensagens"),
-            ("manage_messages", "Gerenciar Mensagens"),
+            ("manage_messages", "Gerenciar Mensagens"), ("manage_roles", "Gerenciar Cargos"),
         ]
         categoria = guild.get_channel(LOJA_CATEGORIA_ID) if LOJA_CATEGORIA_ID else None
         linhas = []
@@ -662,6 +673,9 @@ class LojaCog(BeneficiosMixin, commands.Cog):
             if campo.name == "Status":
                 resumo.set_field_at(n, name="Status", value=STATUS[campos["status"]], inline=False)
         await interaction.response.edit_message(embeds=[resumo], attachments=[], view=CompraView(self))
+        if pedido.get("plano_nivel"):
+            aviso += await (self.travar_mes_do_plano(interaction, chave) if novo == "paga"
+                            else self.dar_cargo_do_plano(interaction, pedido))
         await interaction.channel.send(aviso)
         # Registro público (para os jogadores conferirem). Nunca levanta erro: se falhar, fica pendente e é retomado depois.
         if novo == "paga":
@@ -707,10 +721,23 @@ class LojaCog(BeneficiosMixin, commands.Cog):
         detalhes = [{"nome": ITENS[k]["nome"], "qtd": q, "preco_centavos": ITENS[k]["preco"]} for k, q in carrinho.items()]
         total = sum(d["qtd"] * d["preco_centavos"] for d in detalhes)
 
+        # Indicação, Nitro e plano: antes de abrir o canal, a pessoa diz o que quer receber.
+        membro = interaction.user
+        ciclo = ciclo_de(interaction.created_at)
+        extras, nivel = {}, 1
+        if precisa_escolher(carrinho):
+            nivel = nivel_do_plano([r.id for r in membro.roles])
+            ja = nitro_ja_pedidas(self.armazenamento.dados["pedidos"], membro.id, ciclo)
+            if view.escolhas is None or validar(carrinho, view.escolhas, ITENS, nivel, ja):
+                tela = EscolhasView(view, ITENS, nivel, ja)
+                await interaction.response.edit_message(content=None, embeds=tela.embeds(), view=tela)
+                return
+            escolhas = view.escolhas
+            detalhes, extras = linhas_das_escolhas(carrinho, detalhes, escolhas, ITENS, nivel)
+
         view.finalizando = True
         await interaction.response.defer()
         guild = interaction.guild
-        membro = interaction.user
 
         overwrites, cargos_acesso = self._overwrites_ticket(guild, membro)
         categoria = self._categoria(guild)
@@ -730,6 +757,13 @@ class LojaCog(BeneficiosMixin, commands.Cog):
                     ephemeral=True,
                 )
                 return
+            # De novo dentro da trava: dois pedidos simultâneos não podem levar a mesma recompensa.
+            if "nitro" in extras:
+                if set(extras["nitro"]) & nitro_ja_pedidas(self.armazenamento.dados["pedidos"], membro.id, ciclo):
+                    view.finalizando = False
+                    await interaction.followup.send("⚠️ Você já pediu uma dessas recompensas de Nitro este mês.", ephemeral=True)
+                    return
+                extras["nitro_ciclo"] = ciclo
             compra_id = self.armazenamento.proximo_id()
             nome_canal = f"{slug_nick(membro.display_name)}-{compra_id:02d}"
             try:
@@ -764,6 +798,7 @@ class LojaCog(BeneficiosMixin, commands.Cog):
                 "entregue_em": None,
                 "fechado_em": None,
                 "atualizado_por": None,
+                **extras,
             })
 
         embed = discord.Embed(
@@ -775,6 +810,13 @@ class LojaCog(BeneficiosMixin, commands.Cog):
         embed.add_field(name="Comprador", value=membro.mention, inline=False)
         if CHAVE_INDICACAO in carrinho:
             embed.add_field(name="🤝 Indicação", value="Escreva aqui neste canal **quem você indicou** (ou **quem indicou você**): o @ ou o ID da pessoa. A staff confere e aprova.", inline=False)
+        if CHAVE_NITRO in carrinho:
+            embed.add_field(name="🚀 Nitro", value="A staff confere os seus boosts antes de aprovar.", inline=False)
+        if CHAVE_PLANO in carrinho:
+            texto = f"O cargo <@&{NIVEIS[nivel]['cargo_id']}> é dado quando a staff marcar a compra como **entregue**."
+            if extras["plano_meses"] >= 3 and nivel == 1:
+                texto += f"\n{extras['plano_meses']} meses: o nível 2 vale a partir do 3º mês."
+            embed.add_field(name="🏷️ Plano", value=texto, inline=False)
         embed.add_field(name="Status", value=STATUS["aguardando_pagamento"], inline=False)
 
         embeds, arquivos, embed_pix, codigo = [embed], [], None, ""
