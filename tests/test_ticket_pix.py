@@ -123,7 +123,7 @@ def test_diagnostico_do_pix(monkeypatch):
 
 
 def _perms(**falta):
-    nomes = ["manage_channels", "send_messages", "embed_links", "attach_files", "read_message_history", "manage_messages"]
+    nomes = ["manage_channels", "send_messages", "embed_links", "attach_files", "read_message_history", "manage_messages", "manage_roles"]
     return types.SimpleNamespace(**{n: n not in falta for n in nomes})
 
 

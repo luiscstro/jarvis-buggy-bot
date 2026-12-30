@@ -50,16 +50,22 @@ def preco_txt(centavos: int) -> str:
 # Opção FIXA da loja ("Indicação", R$ 0,00). Não mora no banco (por isso o painel não edita nem apaga) e é sempre
 # acrescentada ao catálogo. Nunca entra nos VIPs à escolha dos planos mensais.
 CHAVE_INDICACAO = "indicacao"
+CHAVE_NITRO = "nitro"
 ITEM_INDICACAO = {
-    "key": CHAVE_INDICACAO, "nome": "Indicação / Nitro", "preco": 0, "ativo": True, "fixo": True,
-    "descricao": "Indicou alguém para o servidor (ou veio por indicação)? Escolha esta opção, sem custo: "
-                 "o canal da compra abre para você informar o nome de quem indicou e a staff conferir.",
+    "key": CHAVE_INDICACAO, "nome": "Indicação", "preco": 0, "ativo": True, "fixo": True,
+    "descricao": "Indicou alguém para o servidor (ou veio por indicação)? Escolha esta opção, sem custo, "
+                 "e diga o que quer receber.",
 }
+ITEM_NITRO = {
+    "key": CHAVE_NITRO, "nome": "Nitro (boost)", "preco": 0, "ativo": True, "fixo": True,
+    "descricao": "Deu boost no servidor? Escolha esta opção, sem custo, e diga qual recompensa quer para cada boost.",
+}
+ITENS_FIXOS = {CHAVE_INDICACAO: ITEM_INDICACAO, CHAVE_NITRO: ITEM_NITRO}
 
 
 def com_item_fixo(itens: dict[str, dict]) -> dict[str, dict]:
-    """Catálogo + a opção fixa de indicação (ela vence qualquer item do banco com a mesma chave)."""
-    return {**{k: v for k, v in itens.items() if k != CHAVE_INDICACAO}, CHAVE_INDICACAO: dict(ITEM_INDICACAO)}
+    """Catálogo + as opções fixas (indicação e Nitro); elas vencem qualquer item do banco com a mesma chave."""
+    return {**{k: v for k, v in itens.items() if k not in ITENS_FIXOS}, **{k: dict(v) for k, v in ITENS_FIXOS.items()}}
 
 
 def _inteiro(v) -> bool:

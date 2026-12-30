@@ -170,12 +170,15 @@ def embed_registro(pedido: dict, avatar_url: Optional[str] = None) -> discord.Em
     entregue = pedido.get("status") == "entregue"
     cor = discord.Color.green() if entregue else (discord.Color.purple() if beneficio else discord.Color.gold())
     numero = f"#{int(pedido['id']):02d}"
-    gratis = not beneficio and int(pedido.get("total_centavos", 0)) == 0      # só a opção fixa de indicação não tem preço
+    gratis = not beneficio and int(pedido.get("total_centavos", 0)) == 0      # só as opções fixas (indicação, Nitro) não têm preço
+    nitro = gratis and bool(pedido.get("nitro")) and not pedido.get("indicacao")
     titulo = (f"🎁 Benefício mensal {numero} resgatado" if beneficio
+              else f"🚀 Nitro {numero} aprovado" if nitro
               else f"🤝 Indicação {numero} aprovada" if gratis else f"🧾 Compra {numero} aprovada")
     embed = discord.Embed(title=titulo, color=cor)
     uid = pedido.get("usuario_id")
     embed.description = (f"<@{uid}> resgatou os benefícios de **{nome_do_ciclo(pedido['ciclo'])}**!" if beneficio and pedido.get("ciclo")
+                         else f"<@{uid}> deu boost no servidor! Obrigado! 🤡" if nitro
                          else f"<@{uid}> registrou uma indicação! Obrigado por ajudar o servidor a crescer! 🤡" if gratis
                          else f"<@{uid}> apoiou o servidor! Obrigado! 🤡")
 
@@ -487,7 +490,8 @@ class BeneficiosMixin:
                 return
             ciclo = ciclo_de(interaction.created_at)
             await interaction.response.defer(ephemeral=True)
-            existente = await asyncio.to_thread(remoto.ler_beneficio, chave_beneficio(ciclo, membro.id))
+            existente = (self._plano_do_mes(membro.id, ciclo)
+                         or await asyncio.to_thread(remoto.ler_beneficio, chave_beneficio(ciclo, membro.id)))
             if existente:
                 await interaction.followup.send(embed=self._embed_ja_resgatado(existente, ciclo), ephemeral=True)
                 return
@@ -531,6 +535,8 @@ class BeneficiosMixin:
             return f"⚠️ {erro} Abra o painel de benefícios e escolha de novo."
         ciclo = ciclo_de(interaction.created_at)
         chave = chave_beneficio(ciclo, membro.id)
+        if self._plano_do_mes(membro.id, ciclo):
+            return f"🎁 Os benefícios de **{nome_do_ciclo(ciclo)}** já vieram na sua compra do plano."
         detalhes = itens_do_beneficio(nivel, escolhas, itens)
         agora = agora_iso()
         doc = {
@@ -564,6 +570,12 @@ class BeneficiosMixin:
         finally:
             self._em_andamento.discard(chave)
         return f"✅ Benefícios de **{nome_do_ciclo(ciclo)}** resgatados! Acompanhe a entrega em {canal.mention} (compra **#{compra_id:02d}**)."
+
+    def _plano_do_mes(self, usuario_id: int, ciclo: str) -> Optional[dict]:
+        """Compra de plano paga neste mês: ela já é o resgate do mês."""
+        return next(({"canal_id": p.get("canal_id"), "criado_em": p.get("pago_em"), "estado": "concluido"}
+                     for p in self.armazenamento.dados["pedidos"].values()
+                     if p.get("usuario_id") == usuario_id and p.get("plano_ciclo") == ciclo), None)
 
     def _pedido_do_beneficio(self, chave: str) -> Optional[str]:
         for k, p in self.armazenamento.dados["pedidos"].items():
